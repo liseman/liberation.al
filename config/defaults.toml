@@ -558,6 +558,10 @@ wyze_rtsp_url = "rtsp://127.0.0.1:8554"
 wyze_cameras = []
 # Length of each recorded Wyze segment, in seconds: a segment is ingested once it's finished.
 wyze_segment_s = 300
+# Thinking Hat (a head-worn recorder): how often the hat-link service copies new recordings off a hat that stays
+# plugged in by USB, in seconds. It also copies as soon as a hat is plugged in. The thinking_hat source needs no
+# settings of its own: add it to `sources` and turn on the hat-link and ingest services.
+thinking_hat_every_s = 600.0
 
 # Which services the application runs here, on top of each one's default in
 # services/services.toml. Names are the sections of that file.
