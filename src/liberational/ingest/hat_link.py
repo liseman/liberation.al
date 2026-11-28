@@ -159,6 +159,13 @@ def copy_block(link: Link, code: str, index: int, sectors: int, dst: Path, *, pi
     return sectors * SECTOR
 
 
+def ring_id(raw: object) -> int:
+    """The id of the hat's card layout, which the hat sends as hex text ("04c084fb")."""
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return raw
+    return int(str(raw), 16)
+
+
 def pack_code(base: Path) -> str:
     """This machine's pack code: what a hat must be given before it hands recordings to this machine."""
     path = base / "pack-code"
@@ -237,7 +244,10 @@ def hand_over(
         }
         out.left = why.get(str(opened.get("err")), f"the hat said: {opened.get('err')}")
         return out
-    ring, slots = int(opened["ring"]), int(opened["slots"])
+    try:
+        ring, slots = ring_id(opened.get("ring")), int(opened["slots"])
+    except (KeyError, TypeError, ValueError) as e:
+        raise HatError(f"the hat's reply to dock_open made no sense ({e})") from e
     base.mkdir(parents=True, exist_ok=True)
     have = held_through(base, out.hat, ring)
     todo = []
@@ -328,7 +338,7 @@ class Watcher:
                 if not (nothing and device in self.quiet):  # a round with nothing new is said once
                     LOG.info(str(result) if result.hat else f"{device} isn't a hat; left alone")
                 self.quiet.add(device) if nothing else self.quiet.discard(device)
-            except HatError as e:
+            except (HatError, KeyError, TypeError, ValueError) as e:  # a reply this code didn't expect is a failure too
                 self.due[device] = self.clock() + self.retry_s
                 LOG.warning(f"{device}: {e}. Nothing was cleared from the hat; trying again soon.")
                 if "no answer" in str(e) and self.clock() >= self.slow_until.get(device, 0.0):

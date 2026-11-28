@@ -348,7 +348,7 @@ class FakeHat:
             return {"ok": False, "err": "wrong_pack_code"}, b""
         if cmd == "dock_open":
             extra = {"max_n": 256} if self.raw else {}
-            return {"ok": True, "ring": RING, "slots": len(gens), **extra}, b""
+            return {"ok": True, "ring": f"{RING:08x}", "slots": len(gens), **extra}, b""  # hex text, as the hat sends
         if cmd == "dock_slot":
             self.selected = msg["i"]
             gen = gens[msg["i"]]
@@ -545,3 +545,16 @@ def test_after_a_stalled_copy_the_next_try_comes_soon_and_uses_the_slower_pieces
     reads = [c for c in fake.commands if c["cmd"] == "dock_read"]
     assert reads and all("raw" not in c and c["n"] <= hat_link.PIECE for c in reads)
     assert held(base) == {5: a_block(5)}
+
+
+def test_a_reply_the_link_cant_make_sense_of_is_a_failed_hand_over_not_a_crash(base, store):
+    class OddHat(FakeHat):
+        def answer(self, msg):
+            reply = super().answer(msg)
+            return ({"ok": True, "ring": "not hex", "slots": 1}, b"") if msg["cmd"] == "dock_open" else reply
+
+    fake, clock = OddHat({5: a_block(5)}, pack_code=hat_link.pack_code(base)), Clock()
+    w = watcher(base, store, {"/dev/hat": fake}, clock)
+    w.step()
+    assert held(base) == {}
+    assert w.due["/dev/hat"] == clock.now + w.retry_s
