@@ -18,6 +18,8 @@ Those files are what the source lists. Each goes through the pipeline onto the h
 `thinking-hat-<hat>.video_v1` and `.audio_v1`, at the time it was recorded, like a Wyze segment. A block is deleted
 once everything it became has been handed over; its manifest stays, since the hat link reads the manifests to tell
 the hat which blocks it may clear from its card (`safe_through`): only blocks whose media finished ingesting.
+The link copies the newest block first, so blocks can arrive out of order; the clock points of one boot are kept
+in the source's state and date every block of that boot, whichever arrives first.
 
 A stretch whose clock the hat never set (no "time" line in this block or an earlier one of the same boot) waits
 `CLOCK_WAIT_S` for a later block to date it, then is placed to end when its block was copied.
@@ -365,31 +367,29 @@ def _key(hat_dir: Path, name: str) -> str:
     return f"{hat_dir.name}/{name}"
 
 
-def safe_through(store: Store, base: Path, hat: str, ring: int) -> int:
-    """The newest block of `ring` the hat may clear from its card: every block copied from that ring up to it has
-    been converted and everything it became finished ingesting. 0 when even the oldest hasn't. A block that failed
-    to ingest holds the line: its recording exists nowhere else yet."""
+def finished(store: Store, base: Path, hat: str, ring: int, gen: int) -> bool:
+    """Whether block `gen` has been converted and everything it became finished ingesting."""
     folder = base / stream_name(hat) / "blocks"
-    gens = sorted(
-        int(m.group(2))
-        for p in folder.glob(f"{ring:08x}-*.json")
-        if (m := BLOCK_NAME.fullmatch(p.with_suffix(".bin").name))
-    )
-    waiting = {int(m.group(2)) for p in folder.glob(f"{ring:08x}-*.bin") if (m := BLOCK_NAME.fullmatch(p.name))} - set(
-        gens
-    )
+    manifest = _read_manifest(folder / f"{ring:08x}-{gen:08d}.json")
+    if manifest is None:
+        return False
+    for name in manifest.get("media", []):
+        item_id = store.seen_item(NAME, _key(folder.parent, str(name)))
+        item = store.get(item_id) if item_id is not None else None
+        if item is None or item.status != "done":
+            return False
+    return True
+
+
+def safe_through(store: Store, base: Path, hat: str, ring: int, on_hat: Iterable[int]) -> int:
+    """The newest block the hat may clear from its card, given the blocks it holds (`on_hat`). The hat clears
+    everything up to the block it's told, so that block and every older one it still holds must have finished
+    ingesting here. 0 when its oldest hasn't. A block that failed to ingest, or wasn't copied yet (the link copies
+    the newest first), holds the line: its recording exists nowhere else."""
     safe = 0
-    for gen in gens:
-        if any(w < gen for w in waiting):
+    for gen in sorted(on_hat):
+        if not finished(store, base, hat, ring, gen):
             break
-        manifest = _read_manifest(folder / f"{ring:08x}-{gen:08d}.json")
-        if manifest is None:
-            break
-        for name in manifest.get("media", []):
-            item_id = store.seen_item(NAME, _key(folder.parent, str(name)))
-            item = store.get(item_id) if item_id is not None else None
-            if item is None or item.status != "done":
-                return safe
         safe = gen
     return safe
 

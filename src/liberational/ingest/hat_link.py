@@ -7,10 +7,11 @@ while it stays plugged in (the hat keeps recording there):
 1. says hello, and sets the hat's clock from this machine's;
 2. pairs it the first time: the hat hands recordings only to the holder of its pack code, so the link gives it this
    machine's code (kept in `<paths.ingest>/thinking_hat/pack-code`). A hat locked with a PIN is left alone;
-3. copies each finished block this machine doesn't hold yet, oldest first, in pieces the hat checksums. A block is
+3. copies each finished block this machine doesn't hold yet, newest first, in pieces the hat checksums. A block is
    written under a `.part` name and renamed when whole, where the Thinking Hat source (sources/thinking_hat.py)
    picks it up on its next poll;
-4. tells the hat which blocks it may clear from its card: only those whose recordings finished ingesting
+4. tells the hat which blocks it may clear from its card. The hat clears everything up to the block it's told, so
+   that is the newest block for which it and every older block still on the card finished ingesting
    (`thinking_hat.safe_through`). Until then a block stays on the hat as well as here.
 
 A hat from firmware 1.4.1 on sends pieces as raw bytes, up to the size it names; an older one sends base64, 64
@@ -178,16 +179,15 @@ def pack_code(base: Path) -> str:
         return path.read_text().strip()
 
 
-def held_through(base: Path, hat: str, ring: int) -> int:
-    """The newest block of `ring` this machine already holds (waiting, or already converted)."""
+def held(base: Path, hat: str, ring: int) -> set[int]:
+    """The blocks of `ring` this machine already holds (waiting, converted, or set aside as unreadable)."""
     folder = thinking_hat.block_path(base, hat, ring, 0).parent
-    gens = [
+    return {
         int(m.group(2))
         for p in folder.glob(f"{ring:08x}-*")
         if p.suffix in {".bin", ".json", ".bad"}
         and (m := thinking_hat.BLOCK_NAME.fullmatch(p.with_suffix(".bin").name))
-    ]
-    return max(gens, default=0)
+    }
 
 
 @dataclass
@@ -249,15 +249,18 @@ def hand_over(
     except (KeyError, TypeError, ValueError) as e:
         raise HatError(f"the hat's reply to dock_open made no sense ({e})") from e
     base.mkdir(parents=True, exist_ok=True)
-    have = held_through(base, out.hat, ring)
-    todo = []
+    have = held(base, out.hat, ring)
+    todo, on_hat = [], []
     for i in range(slots):
         r = link.cmd("dock_slot", timeout=30.0, code=code, i=i)
         if not r.get("ok"):
             raise HatError(f"the hat couldn't describe slot {i}: {r.get('err')}")
-        if int(r["gen"]) > have:
+        on_hat.append(int(r["gen"]))
+        if int(r["gen"]) not in have:
             todo.append((int(r["gen"]), i, int(r["sectors"])))
-    todo.sort()  # oldest first: a pulled cable loses nothing, the next hand-over goes on from the newest held
+    # Newest first: what was just recorded is what its wearer wants to see first, and a backlog fills in behind it.
+    # A pulled cable loses nothing: the next hand-over copies whatever this machine still doesn't hold.
+    todo.sort(reverse=True)
     fast = "max_n" in opened and not slow
     piece = max(1, min(int(opened.get("max_n") or PIECE), MAX_PIECE)) if fast else PIECE
     if todo:
@@ -273,7 +276,7 @@ def hand_over(
         out.bytes += copy_block(link, code, i, sectors, dst, piece=piece, raw=fast)
         out.copied += 1
         LOG.debug(f"hat {out.hat}: block {gen} copied ({sectors * SECTOR / 1e6:.1f} MB)")
-    safe = thinking_hat.safe_through(store, base, out.hat, ring)
+    safe = thinking_hat.safe_through(store, base, out.hat, ring, on_hat)
     if safe > 0 and slots > 1:
         done = link.cmd("dock_done", timeout=120.0, code=code, have=safe)
         if done.get("ok"):

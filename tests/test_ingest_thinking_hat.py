@@ -283,7 +283,13 @@ def test_a_hat_may_clear_only_through_the_last_block_whose_recordings_all_finish
     manifest(base, 7, ["d.mkv"])
     for name, status in [("a.mkv", "done"), ("b.mkv", "done"), ("c.mkv", "failed"), ("d.mkv", "done")]:
         ingested(store, name, status)
-    assert hat_safe(base, store) == 5  # block 6 has a failed part, and 7 comes after it
+    assert hat_safe(base, store, [5, 6, 7]) == 5  # block 6 has a failed part, and 7 comes after it
+
+
+def test_an_older_block_not_copied_yet_holds_back_the_newer_ones_already_ingested(base, store):
+    manifest(base, 7, ["d.mkv"])  # the newest was copied first
+    ingested(store, "d.mkv", "done")
+    assert hat_safe(base, store, [5, 6, 7]) == 0  # clearing through 7 would take 5 and 6 with it
 
 
 def test_a_block_still_waiting_to_be_converted_holds_back_the_ones_after_it(base, store):
@@ -292,21 +298,27 @@ def test_a_block_still_waiting_to_be_converted_holds_back_the_ones_after_it(base
     hat.block_path(base, "AB12", RING, 6).write_bytes(b"waiting")
     manifest(base, 7, ["d.mkv"])
     ingested(store, "d.mkv", "done")
-    assert hat_safe(base, store) == 5
+    assert hat_safe(base, store, [5, 6, 7]) == 5
+
+
+def test_blocks_the_hat_no_longer_holds_dont_count(base, store):
+    manifest(base, 7, ["d.mkv"])
+    ingested(store, "d.mkv", "done")
+    assert hat_safe(base, store, [7]) == 7  # 5 and 6 were cleared from the card long ago
 
 
 def test_a_block_that_held_nothing_to_keep_counts_as_finished(base, store):
     manifest(base, 5, [])
-    assert hat_safe(base, store) == 5
+    assert hat_safe(base, store, [5]) == 5
 
 
 def test_nothing_may_be_cleared_before_anything_was_ingested(base, store):
     manifest(base, 5, ["a.mkv"])  # converted, not yet handed over
-    assert hat_safe(base, store) == 0
+    assert hat_safe(base, store, [5]) == 0
 
 
-def hat_safe(base: Path, store: Store) -> int:
-    return hat.safe_through(store, base, "AB12", RING)
+def hat_safe(base: Path, store: Store, on_hat: list[int]) -> int:
+    return hat.safe_through(store, base, "AB12", RING, on_hat)
 
 
 # ---- the cable hand-over, against a fake hat
@@ -421,6 +433,28 @@ def test_a_hand_over_copies_every_block_this_machine_doesnt_hold(base, store, ra
     assert result.bytes == sum(len(b) for b in slots.values())
 
 
+def test_the_newest_block_is_copied_first_and_an_interrupted_backlog_is_finished_later(base, store):
+    slots = {5: a_block(5), 6: a_block(6), 7: a_block(7)}
+    fake = FakeHat(slots, pack_code="k7")
+    seen_reads: list[int] = []
+    real = fake.answer
+
+    def answer(msg):
+        if msg["cmd"] == "dock_read":
+            seen_reads.append(msg["i"])
+            if msg["i"] == 1:
+                return None  # the cable is pulled while the second block is being copied
+        return real(msg)
+
+    fake.answer = answer
+    with pytest.raises(hat_link.HatError):
+        hat_link.hand_over(link_to(fake), store, base, "k7")
+    assert seen_reads[0] == 2 and set(held(base)) == {7}  # slot 2 is block 7, the newest
+    fake.answer = real
+    hat_link.hand_over(link_to(fake), store, base, "k7")
+    assert held(base) == slots
+
+
 def test_a_second_hand_over_copies_only_what_is_new(base, store):
     fake = FakeHat({5: a_block(5), 6: a_block(6)}, pack_code="k7")
     hat_link.hand_over(link_to(fake), store, base, "k7")
@@ -463,10 +497,14 @@ def test_a_hat_is_told_to_clear_only_what_finished_ingesting(base, store):
     fake = FakeHat({5: a_block(5), 6: a_block(6)}, pack_code="k7")
     hat_link.hand_over(link_to(fake), store, base, "k7")
     assert fake.cleared_through == 0  # copied, but nothing has been ingested yet
+    manifest(base, 6, ["b.mkv"])
+    ingested(store, "b.mkv", "done")
+    hat_link.hand_over(link_to(fake), store, base, "k7")
+    assert fake.cleared_through == 0  # the newer block finished first; clearing through it would take block 5 too
     manifest(base, 5, ["a.mkv"])
     ingested(store, "a.mkv", "done")
     result = hat_link.hand_over(link_to(fake), store, base, "k7")
-    assert (fake.cleared_through, result.cleared_through) == (5, 5)
+    assert (fake.cleared_through, result.cleared_through) == (6, 6)
 
 
 def test_a_full_disk_stops_the_copy_and_leaves_the_rest_on_the_hat(base, store):
