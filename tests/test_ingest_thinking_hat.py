@@ -585,6 +585,28 @@ def test_after_a_stalled_copy_the_next_try_comes_soon_and_uses_the_slower_pieces
     assert held(base) == {5: a_block(5)}
 
 
+def test_a_hat_whose_port_vanished_mid_copy_is_tried_again_within_seconds(base, store):
+    class Vanishing(FakeHat):
+        gone = True
+
+        def write(self, data: bytes) -> int:
+            if self.gone and json.loads(data)["cmd"] == "dock_read":
+                raise OSError(6, "Device not configured")
+            return super().write(data)
+
+    fake, clock = Vanishing({5: a_block(5)}, pack_code=hat_link.pack_code(base)), Clock()
+    w = watcher(base, store, {"/dev/hat": fake}, clock)
+    w.step()
+    assert held(base) == {}
+    fake.gone = False
+    clock.now += 4
+    w.step()
+    assert held(base) == {}
+    clock.now += 2
+    w.step()
+    assert held(base) == {5: a_block(5)}
+
+
 def test_a_reply_the_link_cant_make_sense_of_is_a_failed_hand_over_not_a_crash(base, store):
     class OddHat(FakeHat):
         def answer(self, msg):

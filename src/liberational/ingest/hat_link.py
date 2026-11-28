@@ -51,6 +51,10 @@ class HatError(Exception):
     """The hat didn't answer, answered wrongly, or went away. Nothing is cleared from it."""
 
 
+class HatGone(HatError):
+    """The hat's serial port vanished mid hand-over: unplugged, or the hat reconnecting its own stuck USB link."""
+
+
 class Port(Protocol):
     """A serial port, or a fake hat in tests. Reads return what arrived within a short timeout, possibly nothing."""
 
@@ -78,13 +82,13 @@ class Link:
             self.port.write(json.dumps({"id": msg_id, "cmd": name, **fields}).encode() + b"\n")
             self.port.flush()
         except OSError as e:
-            raise HatError(f"the hat went away ({e})") from e
+            raise HatGone(f"the hat went away ({e})") from e
         end = self.clock() + timeout
         while self.clock() < end:
             try:
                 line = self.port.readline().strip()
             except OSError as e:
-                raise HatError(f"the hat went away ({e})") from e
+                raise HatGone(f"the hat went away ({e})") from e
             if not line.startswith(b"{"):
                 continue
             try:
@@ -103,7 +107,7 @@ class Link:
             try:
                 out += self.port.read(size - len(out))
             except OSError as e:
-                raise HatError(f"the hat went away ({e})") from e
+                raise HatGone(f"the hat went away ({e})") from e
         return bytes(out)
 
     def drain(self, quiet_s: float = 0.3, limit_s: float = 5.0) -> None:
@@ -306,12 +310,14 @@ def open_serial(device: str) -> Port:
 @dataclass
 class Watcher:
     """Hands over each hat when it's plugged in, then every `every_s` while it stays; a failure is tried again
-    after `retry_s`."""
+    after `retry_s`, or after `gone_retry_s` when the hat's port vanished: a hat that reconnects its own stuck link
+    is back within seconds, with most of its card still to copy."""
 
     store: Store
     base: Path
     every_s: float
     retry_s: float = 60.0
+    gone_retry_s: float = 5.0
     find: Callable[[], list[str]] = usb_hats
     open: Callable[[str], Port] = open_serial
     link: Callable[[Port], Link] = Link
@@ -342,7 +348,7 @@ class Watcher:
                     LOG.info(str(result) if result.hat else f"{device} isn't a hat; left alone")
                 self.quiet.add(device) if nothing else self.quiet.discard(device)
             except (HatError, KeyError, TypeError, ValueError) as e:  # a reply this code didn't expect is a failure too
-                self.due[device] = self.clock() + self.retry_s
+                self.due[device] = self.clock() + (self.gone_retry_s if isinstance(e, HatGone) else self.retry_s)
                 LOG.warning(f"{device}: {e}. Nothing was cleared from the hat; trying again soon.")
                 if "no answer" in str(e) and self.clock() >= self.slow_until.get(device, 0.0):
                     self.slow_until[device] = self.clock() + SLOW_FOR_S
