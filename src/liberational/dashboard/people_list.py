@@ -108,9 +108,15 @@ def _call_lines(view: transcript_view.View | None = None) -> list[dict[str, Any]
     return rows
 
 
+def seen_name(name: str | None) -> str:
+    """The name a person's faces and visits are recorded under: their name with a "(phone)" suffix dropped. Someone
+    heard only on calls is listed as "Name (phone)", while what the cameras found of them says "Name"."""
+    return re.sub(r"\s*\(phone\)$", "", (name or "")).strip()
+
+
 def _norm(name: str | None) -> str:
     """The key a name is matched by, as the registry matches it (registry.norm), with a "(phone)" suffix dropped."""
-    return registry.norm(re.sub(r"\s*\(phone\)$", "", (name or "")))
+    return registry.norm(seen_name(name))
 
 
 FACE_GROUP = re.compile(r"face \d+")  # unnamed face groups, normalized ("Face 3")
@@ -320,11 +326,12 @@ def main_photo(
     saved_shots = (
         face_shots.saved(context.STATE, revision=photo_files._shot_revision()) if saved_shots is None else saved_shots
     )
+    seen = seen_name(name)
     if ready is None:
         ready, _pending, _unavailable = _ready_faces(
-            [r for r in sightings.ranked(name, context.STATE) if r["id"] not in prefs["hidden"]["shot"]], saved_shots
+            [r for r in sightings.ranked(seen, context.STATE) if r["id"] not in prefs["hidden"]["shot"]], saved_shots
         )
-    if prefs["main"] is not None and (pinned := sightings.ranked_shot(name, prefs["main"], context.STATE)):
+    if prefs["main"] is not None and (pinned := sightings.ranked_shot(seen, prefs["main"], context.STATE)):
         selected, _pending, _unavailable = _ready_faces([pinned], saved_shots)
         if selected:
             return _shot(pinned)

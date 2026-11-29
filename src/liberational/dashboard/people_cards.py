@@ -181,13 +181,14 @@ def person_card(name: str) -> dict[str, Any] | None:
     me = _roster_row(name)
     name = me["name"] if me else name.strip()
     prefs = card_prefs.get(context.STATE, name)
+    seen_as = people_list.seen_name(name)  # "Name (phone)" on the list is "Name" in what the cameras found
     ready, shots_pending, shots_unavailable = people_list._ready_faces(
-        [r for r in sightings.ranked(name, context.STATE) if r["id"] not in prefs["hidden"]["shot"]], saved_shots
+        [r for r in sightings.ranked(seen_as, context.STATE) if r["id"] not in prefs["hidden"]["shot"]], saved_shots
     )
     hidden_videos = set(prefs["hidden"]["video"])
     named = views.names()
     videos = []
-    for v in sightings.recent_visits(name, CARD_VIDEOS + len(hidden_videos), context.STATE):
+    for v in sightings.recent_visits(seen_as, CARD_VIDEOS + len(hidden_videos), context.STATE):
         if _video_id(v["cam"], v["start"]) in hidden_videos or len(videos) >= CARD_VIDEOS:
             continue
         thumb = "/people/video-thumb.jpg?" + urllib.parse.urlencode(
@@ -202,8 +203,8 @@ def person_card(name: str) -> dict[str, Any] | None:
                 "end": v["end"],
                 "duration_s": round(v["end"] - v["start"], 1),
                 "thumb": thumb,
-                "what": _what(v["cam"], v["start"], v["end"], name),
-                "review": _review_link(name, v["start"]),
+                "what": _what(v["cam"], v["start"], v["end"], seen_as),
+                "review": _review_link(seen_as, v["start"]),
             }
         )
     videos, videos_pending, videos_unavailable = _ready_videos(videos)
@@ -215,7 +216,7 @@ def person_card(name: str) -> dict[str, Any] | None:
         "shots": [
             people_list._shot(r)
             for r in sightings.best_spread(
-                name, CARD_SHOTS, context.STATE, skip=prefs["hidden"]["shot"], ready={r["id"] for r in ready}
+                seen_as, CARD_SHOTS, context.STATE, skip=prefs["hidden"]["shot"], ready={r["id"] for r in ready}
             )
         ],
         **({"shots_pending": shots_pending} if shots_pending else {}),
