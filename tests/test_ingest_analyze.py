@@ -1519,3 +1519,18 @@ def test_ingest_speech_uses_the_mics_own_sensitivity(tmp_path: Path, monkeypatch
     vad = analyze._vad_for("mic")
     assert (vad.margin, vad.min_dbfs) == (pytest.approx(12.0), pytest.approx(-40.0))
     assert analyze._vad_for("other").margin == pytest.approx(6.4)  # audio.sensitivity's default 70
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_video_frames_gives_each_keyframe_its_own_picture_when_frames_lie_between_them(tmp_path: Path) -> None:
+    clip = tmp_path / "colors.mp4"  # 3 s at 10 frames a second: red, then green, then blue, a keyframe a second
+    sources = [arg for c in ("red", "green", "blue") for arg in ("-f", "lavfi", "-i", f"color=c={c}:s=16x16:r=10:d=1")]
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", *sources, "-filter_complex", "concat=n=3", "-c:v", "libx264", "-g", "10"]
+        + ["-pix_fmt", "yuv420p", str(clip)],
+        check=True,
+    )
+    frames = list(analyze.video_frames(clip, 1.0))
+    assert [offset for _img, offset in frames] == [0.0, 1.0, 2.0]
+    strongest = [int(np.argmax(img[8, 8])) for img, _offset in frames]  # BGR: 0 blue, 1 green, 2 red
+    assert strongest == [2, 1, 0]
