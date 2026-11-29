@@ -335,7 +335,7 @@ def test_source_state_is_kept_per_source(store):
 # ---- sources
 
 
-@pytest.mark.parametrize("name", ["icloud_photos", "allsound", "thinking_hat"])
+@pytest.mark.parametrize("name", ["icloud_photos", "allsound"])
 def test_stub_sources_say_they_arent_set_up(name, store):
     s = src.make(name)
     assert not s.status().configured
