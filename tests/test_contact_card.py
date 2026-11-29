@@ -237,6 +237,19 @@ def test_the_card_has_the_best_shots_recent_video_and_voice(card_state):
     assert card["here_now"] == {"cam": "cam1", "camera_name": "cam1", "since": scene_ts(card_state)}
 
 
+def test_someone_listed_under_their_phone_name_still_gets_their_shots_and_video(card_state, monkeypatch):
+    # Heard only on calls, the list names them "Alice (phone)"; the faces and visits found of them say "Alice".
+    row = {"name": "Alice (phone)", "last_seen": DAY1 + 50, "last_seen_cam": "cam0"}
+    monkeypatch.setattr(people_cards, "_roster_row", lambda name: dict(row))
+    card = people_cards.person_card("Alice (phone)")
+    assert card is not None
+    assert card["name"] == "Alice (phone)"
+    assert card["photo"]["id"] == SHOTS.best
+    assert [s["id"] for s in card["shots"]] == [SHOTS.best]
+    assert [v["id"] for v in card["videos"]] == [f"cam0@{DAY1:.2f}"]
+    assert card["videos"][0]["review"].startswith("/review#person=Alice&")
+
+
 def test_card_hides_uncached_faces_and_reports_processing_without_decoding(card_state, monkeypatch):
     face_shots.path(card_state, SHOTS.early, "0").unlink()
     face_shots.path(card_state, SHOTS.best, "0").unlink()
