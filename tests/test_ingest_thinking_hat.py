@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from liberational import config
 from liberational.ingest import hat_link, runner
 from liberational.ingest import sources as src
 from liberational.ingest.pipeline import Pipeline
@@ -327,8 +328,16 @@ def hat_safe(base: Path, store: Store, on_hat: list[int]) -> int:
 class FakeHat:
     """A hat on a serial port: answers the commands the link sends, from `slots` (gen -> block bytes)."""
 
-    def __init__(self, slots: dict[int, bytes], *, pack_code: str = "", locked: bool = False, raw: bool = True) -> None:
-        self.slots, self.pack_code, self.locked, self.raw = dict(slots), pack_code, locked, raw
+    def __init__(
+        self,
+        slots: dict[int, bytes],
+        *,
+        pack_code: str = "",
+        locked: bool = False,
+        raw: bool = True,
+        hat_id: str = "AB12",
+    ) -> None:
+        self.slots, self.pack_code, self.locked, self.raw, self.hat_id = dict(slots), pack_code, locked, raw, hat_id
         self.out = bytearray()
         self.commands: list[dict] = []
         self.cleared_through = 0
@@ -350,7 +359,7 @@ class FakeHat:
             return None
         if cmd == "hello":
             settings = {"pack_on": bool(self.pack_code), "pack_code": self.pack_code}
-            return {"re": "hello", "hat": "AB12", "locked": self.locked, "settings": settings}, b""
+            return {"re": "hello", "hat": self.hat_id, "locked": self.locked, "settings": settings}, b""
         if cmd == "set":
             self.pack_code = msg["pack_code"]
             return {"ok": True}, b""
@@ -431,6 +440,24 @@ def test_a_hand_over_copies_every_block_this_machine_doesnt_hold(base, store, ra
     assert (result.hat, result.copied, result.left) == ("AB12", 3, "")
     assert held(base) == slots
     assert result.bytes == sum(len(b) for b in slots.values())
+
+
+def test_a_hat_that_replaced_another_files_its_blocks_with_the_one_it_replaced(base, store):
+    fake = FakeHat({5: a_block(5)}, pack_code="k7", hat_id="CD34")
+    with config.override({"ingest": {"thinking_hat_replaces": ["cd34=AB12"]}}):
+        result = hat_link.hand_over(link_to(fake), store, base, "k7")
+    assert (result.hat, result.copied) == ("AB12", 1)
+    assert held(base) == {5: a_block(5)}
+    assert not (base / "cd34").exists()
+
+
+def test_a_hat_no_setting_names_files_under_its_own_id(base, store):
+    fake = FakeHat({5: a_block(5)}, pack_code="k7", hat_id="CD34")
+    with config.override({"ingest": {"thinking_hat_replaces": ["ef56=AB12", "not a pair"]}}):
+        result = hat_link.hand_over(link_to(fake), store, base, "k7")
+    assert result.hat == "CD34"
+    assert held(base) == {}
+    assert len(list((base / "cd34" / "blocks").glob("*.bin"))) == 1
 
 
 def test_the_newest_block_is_copied_first_and_an_interrupted_backlog_is_finished_later(base, store):

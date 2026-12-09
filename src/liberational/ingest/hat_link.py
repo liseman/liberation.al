@@ -225,7 +225,7 @@ def hand_over(
     hello = link.cmd("hello", timeout=5.0, probe=True)
     if hello.get("re") != "hello" or not hello.get("hat"):
         return Result()
-    out = Result(hat=str(hello["hat"]))
+    out = Result(hat=thinking_hat.filed_as(str(hello["hat"])))  # a replacement hat files as the one it replaced
     raw_settings = hello.get("settings")
     settings: dict[str, Any] = raw_settings if isinstance(raw_settings, dict) else {}
     if hello.get("locked"):

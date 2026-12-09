@@ -342,6 +342,18 @@ def root() -> Path:
     return cfg.path("paths.ingest") / "thinking_hat"
 
 
+def filed_as(hat: str) -> str:
+    """The hat whose folder and streams `hat`'s recordings go to: itself, unless `ingest.thinking_hat_replaces` says
+    it took another hat's place ("new=old"). A replacement's recordings then continue the old hat's streams. Its
+    blocks sit beside the old hat's without clashing, since each card names its blocks with its own id."""
+    mine = stream_name(hat)
+    for pair in cfg.get("ingest.thinking_hat_replaces"):
+        new, sep, old = str(pair).partition("=")
+        if sep and stream_name(new) == mine and old.strip():
+            return old.strip()
+    return hat
+
+
 def hat_stream(hat: str) -> str:
     return f"thinking-hat-{stream_name(hat)}"
 
