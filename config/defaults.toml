@@ -620,6 +620,18 @@ fast_replies = true
 # Platform keys used by only_on / skip_on: darwin-arm64, darwin-x86_64,
 # linux-x86_64, linux-aarch64.
 
+# Offline people profiles (people/profiles.py) on a model another server holds. Leave openai_url empty to use
+# models.ollama.big_llm on Ollama. Set it when the machine's big model is served by an OpenAI-compatible server
+# instead (llama-server, an MLX server, and the like), so Ollama does not load a second big model beside it.
+[people_profiles]
+# That server's base address, ending in /v1, for example "http://127.0.0.1:8080/v1". The lines a person spoke are
+# sent to it, so keep it on this machine or one you trust.
+openai_url = ""
+# The model name that server answers to.
+openai_model = ""
+# The context that server runs the model at: the profile pass sizes its sample of lines to fit it.
+openai_num_ctx = 32768
+
 # On-demand object masks on the Objects page. EdgeTAM runs once per selection, never as a live camera loop.
 [objects]
 # PyTorch device for the object models: auto chooses CUDA, Apple Silicon MPS, or CPU. Explicit cpu/cuda:N/mps is

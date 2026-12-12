@@ -13,6 +13,9 @@ that used to be written once per caller:
   the model from someone talking to the assistant. Foreground calls (voice, Ask, the phone) leave it False;
 - a reply over MAX_REPLY_BYTES is refused.
 
+`chat_openai` is the same call for a model another server holds (an OpenAI-compatible `/v1` endpoint), with the
+reply in `chat`'s shape and that server's outages tracked apart from Ollama's.
+
 Always pass `num_ctx`: a model asked with none loads at its own default (262k tokens for the Qwen models, 24 GB and
 up), which evicts the always-loaded ones, and a model asked at two contexts reloads on every switch.
 
@@ -66,6 +69,7 @@ def post(
     local: bool = False,
     background: bool = False,
     read: Callable[[Any], Any] | None = None,
+    health: ollama_health.Health | None = None,
 ) -> Any:
     """POST `payload` to the model server's `path` (at `url`, else ollama.url) and return its decoded JSON reply.
 
@@ -83,7 +87,7 @@ def post(
     request = urllib.request.Request(
         base + path, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}
     )
-    with ollama_health.call(model):
+    with ollama_health.call(model, health):
         try:
             with _open(request, timeout) as response:
                 if read is not None:
@@ -142,6 +146,45 @@ def chat(
     if truncate is not None:
         payload["truncate"] = truncate
     return post("/api/chat", payload, timeout=timeout, url=url, local=local, background=background, read=read)
+
+
+# An OpenAI-compatible server's outages: its being down says nothing about Ollama, so they never share a record.
+SERVED = ollama_health.Health()
+
+
+def chat_openai(
+    model: str,
+    messages: Sequence[Mapping[str, Any]],
+    *,
+    url: str,
+    timeout: float,
+    max_tokens: int | None = None,
+    temperature: float | None = None,
+    local: bool = False,
+    background: bool = False,
+) -> dict[str, Any]:
+    """One chat call to an OpenAI-compatible server whose base is `url` (ending in /v1), for a model Ollama doesn't
+    hold. The reply is in `chat`'s shape, so `text(reply)` reads it. That server sizes its own context and keeps its
+    own model loaded, so there is no `num_ctx` or `keep_alive`. Raises as `post` does, and KeyError or IndexError for
+    a reply with no choice."""
+    payload: dict[str, Any] = {
+        "model": model,
+        "stream": False,
+        "messages": list(messages),
+        **({} if max_tokens is None else {"max_tokens": max_tokens}),
+        **({} if temperature is None else {"temperature": temperature}),
+    }
+    reply = post(
+        "/chat/completions",
+        payload,
+        timeout=timeout,
+        url=url.rstrip("/"),
+        local=local,
+        background=background,
+        health=SERVED,
+    )
+    content = reply["choices"][0]["message"].get("content")
+    return {"message": {"role": "assistant", "content": str(content or "")}, "done": True}
 
 
 def load(
