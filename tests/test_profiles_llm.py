@@ -28,3 +28,19 @@ def test_the_call_sends_the_shared_context(monkeypatch, model_server):
 
     assert profiles.ask_llm("Dana", ["I live in Leeds."]) == []
     assert model_server.sent[0].payload["options"]["num_ctx"] == ask.SHARED_NUM_CTX
+
+
+def test_a_model_on_another_server_is_asked_there_at_that_servers_context(model_server):
+    model_server.reply = {
+        "choices": [{"message": {"content": '[{"fact": "Lives in Leeds", "quote": "I live in Leeds"}]'}}]
+    }
+    served = {"openai_url": "http://127.0.0.1:8080/v1", "openai_model": "big", "openai_num_ctx": 50000}
+
+    with cfg.override({"people_profiles": served}):
+        assert profiles.num_ctx() == 50000
+        facts = profiles.ask_llm("Dana", ["I live in Leeds."])
+
+    assert facts == [{"fact": "Lives in Leeds", "quote": "I live in Leeds"}]
+    sent = model_server.sent[0]
+    assert sent.url == "http://127.0.0.1:8080/v1/chat/completions"
+    assert sent.payload["model"] == "big" and sent.payload["max_tokens"] == profiles.REPLY_TOKENS

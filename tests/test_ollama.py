@@ -169,3 +169,32 @@ def test_text_is_the_reply_without_its_thinking(content, said):
 def test_text_raises_for_a_reply_with_no_message():
     with pytest.raises(KeyError):
         ollama.text({"error": "boom"})
+
+
+def test_chat_openai_asks_the_other_server_and_answers_in_chats_shape(model_server):
+    model_server.reply = {"choices": [{"message": {"role": "assistant", "content": "hello"}}]}
+
+    reply = ollama.chat_openai(
+        "big", [{"role": "user", "content": "hi"}], url="http://127.0.0.1:8080/v1/", timeout=9, max_tokens=40
+    )
+
+    assert ollama.text(reply) == "hello"
+    sent = model_server.sent[0]
+    assert (sent.url, sent.timeout) == ("http://127.0.0.1:8080/v1/chat/completions", 9)
+    assert sent.payload == {
+        "model": "big",
+        "stream": False,
+        "messages": [{"role": "user", "content": "hi"}],
+        "max_tokens": 40,
+    }
+
+
+def test_the_other_server_being_down_does_not_mark_ollama_down(model_server, monkeypatch):
+    monkeypatch.setattr(ollama, "SERVED", ollama_health.Health())
+    monkeypatch.setattr(ollama_health, "HEALTH", ollama_health.Health())
+    model_server.reply = ConnectionRefusedError()
+
+    with pytest.raises(ollama_health.Down):
+        ollama.chat_openai("big", [], url="http://127.0.0.1:8080/v1", timeout=1)
+
+    assert ollama_health.HEALTH.down is None

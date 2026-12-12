@@ -238,6 +238,8 @@ def num_ctx() -> int:
     Ollama queues until it's idle, and with the voice loop and the journal calling it that never comes."""
     from liberational.memory import ask
 
+    if cfg.get("people_profiles.openai_url"):
+        return int(cfg.get("people_profiles.openai_num_ctx"))
     return 98304 if LLM != cfg.get("models.ollama.llm") else ask.SHARED_NUM_CTX
 
 
@@ -264,6 +266,19 @@ def ask_llm(name: str, lines: list[str]) -> Any:
         "words copied from one line that support it}. Only use facts clearly stated. "
         "If none, return [].\n\nLines:\n" + sample
     )
+    if served := str(cfg.get("people_profiles.openai_url") or ""):
+        # The owner's big model lives on another server (people_profiles.openai_url): ask it there, so Ollama never
+        # loads a second big model beside it.
+        reply = ollama.chat_openai(
+            str(cfg.get("people_profiles.openai_model")),
+            [{"role": "user", "content": prompt}],
+            url=served,
+            max_tokens=REPLY_TOKENS,
+            temperature=0.0,
+            timeout=180,
+            background=True,
+        )
+        return _facts(reply)
     reply = ollama.chat(
         LLM,
         [{"role": "user", "content": prompt}],
@@ -281,6 +296,11 @@ def ask_llm(name: str, lines: list[str]) -> Any:
         timeout=180,
         background=True,
     )
+    return _facts(reply)
+
+
+def _facts(reply: Any) -> Any:
+    """The JSON list in a model's reply, or [] when it holds none."""
     raw = reply["message"]["content"].strip()
     m = re.search(r"\[.*\]", raw, re.S)
     try:
