@@ -151,8 +151,10 @@ def _video_size(path: Path) -> tuple[int, int]:
 def video_frames(path: Path, every_s: float) -> Iterator[tuple[np.ndarray, float]]:
     """BGR frames nearest each `every_s` mark, from keyframes only, each with its offset in seconds.
 
-    ffmpeg is told `-skip_frame nokey`, so the frames between keyframes are not decoded. Of the keyframes, only the
-    one nearest each mark is yielded. One frame is in memory at a time.
+    ffmpeg is told `-skip_frame nokey`, so the frames between keyframes are not decoded, and `-fps_mode passthrough`,
+    so it writes each keyframe once: by default it would fill the time between two keyframes with copies of the
+    first, and the frames counted here would not be the keyframes. Of the keyframes, only the one nearest each mark
+    is yielded. One frame is in memory at a time.
     """
     times = keyframe_times(path)
     chosen = choose_keyframes(times, every_s)
@@ -170,6 +172,8 @@ def video_frames(path: Path, every_s: float) -> Iterator[tuple[np.ndarray, float
         "-map",
         "0:v:0",
         "-an",
+        "-fps_mode",
+        "passthrough",
         "-f",
         "rawvideo",
         "-pix_fmt",

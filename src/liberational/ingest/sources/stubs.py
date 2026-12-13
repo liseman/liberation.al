@@ -2,8 +2,8 @@
 
 - icloud_photos: not built yet. Apple has no public Photos API for a personal library; the likely way in is the
   same as google_photos (a browser profile signed in once), or an export from Photos.app on a Mac.
-- allsound, thinking_hat: nothing in this repo or on GitHub says how their recordings can be read. Once there's an
-  export, an API, or a folder they sync to, an adapter replaces the stub.
+- allsound: nothing in this repo or on GitHub says how its recordings can be read. Once there's an export, an API,
+  or a folder they sync to, an adapter replaces the stub (as sources/thinking_hat.py did for the Thinking Hat).
 """
 
 from dataclasses import dataclass
@@ -37,10 +37,5 @@ STUBS = {
         "allsound",
         "AllSound",
         "Not configured: there's no known way to read AllSound's recordings yet. Upload its exports for now.",
-    ),
-    "thinking_hat": StubSource(
-        "thinking_hat",
-        "Thinking Hat",
-        "Not configured: there's no known way to read Thinking Hat's recordings yet. Upload its exports for now.",
     ),
 }

@@ -77,7 +77,7 @@ def test_the_view_lists_every_source_and_never_sends_a_wyze_secret(base):
     assert code == 200
     assert all(isinstance(s["blocked"], bool) for s in view["sources"])  # a sign-in that can't work yet waits
     later = [s["name"] for s in view["sources"] if s["later"]]
-    assert later == ["icloud_photos", "allsound", "thinking_hat"]  # no way in yet: Coming later
+    assert later == ["icloud_photos", "allsound"]  # no way in yet: Coming later
     assert [s["name"] for s in view["sources"]] == [
         "link",
         "wyze",
@@ -214,11 +214,11 @@ def test_a_link_that_isnt_http_is_refused(base, url):
 
 def test_a_poll_of_a_stub_source_fails_its_job_with_why(base):
     assert post_json(base, "/ingest/api/sources/nope/poll", {})[0] == 404
-    code, _ = post_json(base, "/ingest/api/sources/thinking_hat/poll", {})
+    code, _ = post_json(base, "/ingest/api/sources/allsound/poll", {})
     assert code == 202
     ingest.WORKER.queue.join()
     [job] = request(base, "GET", "/ingest/api/items")[1]["jobs"]
-    assert job["status"] == "failed" and "Thinking Hat" in job["error"]
+    assert job["status"] == "failed" and "AllSound" in job["error"]
 
 
 def test_an_offline_source_fails_its_job_without_disabling_local_ingest(base, monkeypatch):

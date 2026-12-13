@@ -289,6 +289,12 @@ class Store:
         with self._db() as db:
             return db.execute("SELECT 1 FROM seen WHERE source = ? AND key = ?", (source, key)).fetchone() is not None
 
+    def seen_item(self, source: str, key: str) -> int | None:
+        """The item a source's key was handed over as, or None (not seen, or seen without an item)."""
+        with self._db() as db:
+            row = db.execute("SELECT item_id FROM seen WHERE source = ? AND key = ?", (source, key)).fetchone()
+        return int(row[0]) if row is not None and row[0] is not None else None
+
     def mark_seen(self, source: str, key: str, item_id: int | None) -> None:
         with self._db() as db:
             db.execute(

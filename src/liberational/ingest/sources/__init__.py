@@ -5,8 +5,8 @@ A source can:
 - `list_new(state)`: the items it has that `state` (its record in the ingest store) hasn't seen yet;
 - `fetch(item, into)`: put one item's file in the directory `into` and return its path.
 
-A one-off source (link, google_photos) is driven by the person picking what to bring in; an ongoing one (wyze) is
-polled by `pack-ingest poll` (runner.py). A source that isn't set up, or whose data can't be reached yet, raises
+A one-off source (link, google_photos) is driven by the person picking what to bring in; an ongoing one (wyze,
+thinking_hat) is polled by `pack-ingest poll` (runner.py). A source that isn't set up, or whose data can't be reached yet, raises
 NotConfigured with a message that says so. `SOURCES` lists every source by name; `make(name)` builds one from config.
 """
 
@@ -104,6 +104,12 @@ def _google_photos() -> Source:
     return GooglePhotosSource.from_config()
 
 
+def _thinking_hat() -> Source:
+    from liberational.ingest.sources.thinking_hat import ThinkingHatSource
+
+    return ThinkingHatSource.from_config()
+
+
 def _stub(name: str) -> Callable[[], Source]:
     def make() -> Source:
         from liberational.ingest.sources.stubs import STUBS
@@ -120,7 +126,7 @@ SOURCES: dict[str, Callable[[], Source]] = {
     "google_photos": _google_photos,
     "icloud_photos": _stub("icloud_photos"),
     "allsound": _stub("allsound"),
-    "thinking_hat": _stub("thinking_hat"),
+    "thinking_hat": _thinking_hat,
 }
 
 

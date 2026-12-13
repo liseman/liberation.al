@@ -303,6 +303,14 @@ args = ["poll"]
 wait_for_broker = true
 default = false
 
+# The Thinking Hat link (src/liberational/ingest/hat_link.py): copies a plugged-in hat's recordings to this machine,
+# where the ingest poll's thinking_hat source brings them in. It talks to the hat and the ingest store only.
+[hat-link]
+description = "Copies recordings off a Thinking Hat plugged in by USB, so the ingest service can bring them in."
+group = "extras"
+command = "pack-hat-link"
+default = false
+
 # ESP32 receivers scan BLE advertisements without connecting to devices; off until explicitly enabled.
 [bluetooth]
 description = "Records nearby Bluetooth advertisements received by attached ESP32 sensors."
